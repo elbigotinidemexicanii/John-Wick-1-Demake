@@ -19,7 +19,7 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-            - name: Preparar proyecto Android
+      - name: Preparar proyecto Android
         run: |
           APP_DIR="app"
           mkdir -p "$APP_DIR"
@@ -38,7 +38,6 @@ jobs:
           if [ ! -f "$APP_DIR/google-services.json" ] && [ ! -f "$APP_DIR/src/debug/google-services.json" ]; then
             find . -maxdepth 4 \( -name "build.gradle*" -o -name "settings.gradle*" -o -name "libs.versions.toml" \) -exec sed -i '/google-services/d;/google\.gms/d' {} +
           fi
-
 
       - name: Dar permisos a Gradle
         run: chmod +x gradlew
