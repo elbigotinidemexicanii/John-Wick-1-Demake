@@ -55,7 +55,7 @@ jobs:
 
           def write_png(path, size, rgba):
               def chunk(tag, data):
-                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
               raw = bytearray()
               row = bytes(rgba) * size
               for _ in range(size):
@@ -73,6 +73,35 @@ jobs:
               write_png(out_file, px, [28, 28, 34, 255])
               shutil.copyfile(out_file, os.path.join(out_dir, "ic_launcher_round.png"))
           PY
+
+      - name: Ensure placeholder google-services.json for debug
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            cat <<'EOF' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "john-wick-demake-local"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.johnwick.demake"
+                  }
+                },
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyDummyKeyForDebugBuildOnly"
+                  }
+                ]
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
 
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
