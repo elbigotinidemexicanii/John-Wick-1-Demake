@@ -38,45 +38,41 @@ jobs:
 
       - name: Ensure launcher icons exist
         run: |
-          if [ ! -f app/src/main/res/mipmap-mdpi/ic_launcher.png ]; then
-            SRC_ICON=$(find app/src/main/res public -type f \( -iname "*icon*.png" -o -iname "*logo*.png" -o -iname "*.png" \) 2>/dev/null | head -n 1 || true)
-            export SRC_ICON
-            python3 - <<'PY'
-import os, struct, zlib, shutil
+          python3 - <<'PY'
+          import os, shutil, struct, zlib
 
-src = os.environ.get("SRC_ICON", "")
-sizes = {
-    "mipmap-mdpi": 48,
-    "mipmap-hdpi": 72,
-    "mipmap-xhdpi": 96,
-    "mipmap-xxhdpi": 144,
-    "mipmap-xxxhdpi": 192,
-}
+          base = "app/src/main/res"
+          if os.path.isfile(os.path.join(base, "mipmap-mdpi", "ic_launcher.png")):
+              raise SystemExit(0)
 
-def write_png(path, size, rgba):
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-    raw = bytearray()
-    row = bytes(rgba) * size
-    for _ in range(size):
-        raw.append(0)
-        raw.extend(row)
-    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
-    with open(path, "wb") as f:
-        f.write(png)
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
 
-for folder, px in sizes.items():
-    out_dir = os.path.join("app/src/main/res", folder)
-    os.makedirs(out_dir, exist_ok=True)
-    out_file = os.path.join(out_dir, "ic_launcher.png")
-    if src and os.path.isfile(src) and shutil.which("convert"):
-        os.system(f'convert "{src}" -resize {px}x{px}! "{out_file}"')
-    else:
-        write_png(out_file, px, [28, 28, 34, 255])
-    shutil.copyfile(out_file, os.path.join(out_dir, "ic_launcher_round.png"))
-PY
-          fi
+          def write_png(path, size, rgba):
+              def chunk(tag, data):
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+              raw = bytearray()
+              row = bytes(rgba) * size
+              for _ in range(size):
+                  raw.append(0)
+                  raw.extend(row)
+              ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+          for folder, px in sizes.items():
+              out_dir = os.path.join(base, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              out_file = os.path.join(out_dir, "ic_launcher.png")
+              write_png(out_file, px, [28, 28, 34, 255])
+              shutil.copyfile(out_file, os.path.join(out_dir, "ic_launcher_round.png"))
+          PY
 
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
