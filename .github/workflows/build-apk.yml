@@ -43,19 +43,77 @@ jobs:
 
       - name: Prepare web assets folder
         run: |
-          mkdir -p android-wrapper/app/src/main/assets/www android-wrapper/app/src/main/java/com/johnwick/demake
-          if [ -d dist ]; then
-            cp -r dist/* android-wrapper/app/src/main/assets/www/
-          elif [ -d build ]; then
-            cp -r build/* android-wrapper/app/src/main/assets/www/
-          else
-            find . -maxdepth 2 \
+          OUT="android-wrapper/app/src/main/assets/www"
+          mkdir -p "$OUT" android-wrapper/app/src/main/java/com/johnwick/demake
+
+          if [ -f dist/index.html ]; then
+            cp -r dist/* "$OUT/"
+          elif [ -f build/index.html ]; then
+            cp -r build/* "$OUT/"
+          elif [ -f index.html ]; then
+            find . -maxdepth 3 \
               -not -path './.git*' \
               -not -path './.github*' \
               -not -path './android-wrapper*' \
               -not -path './node_modules*' \
-              -exec cp -r {} android-wrapper/app/src/main/assets/www/ \; 2>/dev/null || true
+              -exec cp -r {} "$OUT/" \; 2>/dev/null || true
+          else
+            FOUND_HTML=$(find . -maxdepth 4 \
+              -not -path './.git*' \
+              -not -path './.github*' \
+              -not -path './android-wrapper*' \
+              -not -path './node_modules*' \
+              -iname 'index.html' | head -n 1 || true)
+            if [ -n "$FOUND_HTML" ]; then
+              SRC_DIR=$(dirname "$FOUND_HTML")
+              echo "Usando carpeta web detectada: $SRC_DIR"
+              cp -r "$SRC_DIR"/* "$OUT/"
+            fi
           fi
+
+          echo "Contenido de assets/www:"
+          ls -la "$OUT"
+          test -f "$OUT/index.html"
+
+      - name: Generate launcher icons (mipmap)
+        run: |
+          SRC_ICON=$(find . -maxdepth 4 -not -path './android-wrapper*' -not -path './.git*' \( -iname "*icon*.png" -o -iname "*logo*.png" -o -iname "*.png" \) | head -n 1 || true)
+          python3 - <<'PY'
+          import os, struct, zlib, shutil
+
+          src = os.environ.get("SRC_ICON", "")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+
+          def write_png(path, size, rgba):
+              def chunk(tag, data):
+                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+              raw = bytearray()
+              row = bytes(rgba) * size
+              for _ in range(size):
+                  raw.append(0)
+                  raw.extend(row)
+              ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
+              with open(path, "wb") as f:
+                  f.write(png)
+
+          base = "android-wrapper/app/src/main/res"
+          for folder, px in sizes.items():
+              out_dir = os.path.join(base, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              out_file = os.path.join(out_dir, "ic_launcher.png")
+              if src and os.path.isfile(src) and shutil.which("convert"):
+                  os.system(f'convert "{src}" -resize {px}x{px}! "{out_file}"')
+              else:
+                  write_png(out_file, px, [28, 28, 34, 255])
+              shutil.copyfile(out_file, os.path.join(out_dir, "ic_launcher_round.png"))
+          PY
 
       - name: Create minimal Android WebView wrapper
         run: |
@@ -106,6 +164,8 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <application
               android:label="John 1 Demake"
+              android:icon="@mipmap/ic_launcher"
+              android:roundIcon="@mipmap/ic_launcher_round"
               android:usesCleartextTraffic="true">
               <activity
                 android:name=".MainActivity"
@@ -145,6 +205,8 @@ jobs:
               WebSettings s = webView.getSettings();
               s.setJavaScriptEnabled(true);
               s.setDomStorageEnabled(true);
+              s.setAllowFileAccessFromFileURLs(true);
+              s.setAllowUniversalAccessFromFileURLs(true);
               s.setMediaPlaybackRequiresUserGesture(false);
               webView.setWebViewClient(new WebViewClient());
               setContentView(webView);
@@ -157,6 +219,7 @@ jobs:
         working-directory: android-wrapper
         run: |
           gradle assembleDebug --no-daemon --stacktrace
+          ls -lh app/build/outputs/apk/debug/*.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
