@@ -1,0 +1,149 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build web app (if package.json exists)
+        run: |
+          if [ -f package.json ]; then
+            npm ci || npm install
+            npm run build || true
+          fi
+
+      - name: Prepare web assets folder
+        run: |
+          mkdir -p android-wrapper/app/src/main/assets/www android-wrapper/app/src/main/java/com/johnwick/demake
+          if [ -d dist ]; then
+            cp -r dist/* android-wrapper/app/src/main/assets/www/
+          elif [ -d build ]; then
+            cp -r build/* android-wrapper/app/src/main/assets/www/
+          else
+            find . -maxdepth 2 -not -path './.git*' -not -path './android-wrapper*' -exec cp -r {} android-wrapper/app/src/main/assets/www/ \; 2>/dev/null || true
+          fi
+
+      - name: Create minimal Android WebView wrapper
+        run: |
+          cat <<'EOF' > android-wrapper/settings.gradle
+          rootProject.name = "John1Demake"
+          include ':app'
+          EOF
+
+          cat <<'EOF' > android-wrapper/build.gradle
+          buildscript {
+            repositories { google(); mavenCentral() }
+            dependencies { classpath 'com.android.tools.build:gradle:8.2.2' }
+          }
+          allprojects {
+            repositories { google(); mavenCentral() }
+          }
+          EOF
+
+          cat <<'EOF' > android-wrapper/app/build.gradle
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.johnwick.demake'
+            compileSdk 34
+            defaultConfig {
+              applicationId "com.johnwick.demake"
+              minSdk 24
+              targetSdk 34
+              versionCode 1
+              versionName "0.1.0-mvp"
+            }
+            buildTypes {
+              debug { signingConfig signingConfigs.debug }
+            }
+            compileOptions {
+              sourceCompatibility JavaVersion.VERSION_17
+              targetCompatibility JavaVersion.VERSION_17
+            }
+          }
+          dependencies {
+            implementation 'androidx.appcompat:appcompat:1.6.1'
+          }
+          EOF
+
+          cat <<'EOF' > android-wrapper/app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application
+              android:label="John 1 Demake"
+              android:usesCleartextTraffic="true">
+              <activity
+                android:name=".MainActivity"
+                android:exported="true"
+                android:screenOrientation="landscape"
+                android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+
+          cat <<'EOF' > android-wrapper/app/src/main/java/com/johnwick/demake/MainActivity.java
+          package com.johnwick.demake;
+
+          import android.os.Bundle;
+          import android.view.View;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.appcompat.app.AppCompatActivity;
+
+          public class MainActivity extends AppCompatActivity {
+            @Override
+            protected void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN |
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+              );
+              WebView webView = new WebView(this);
+              WebSettings s = webView.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              webView.setWebViewClient(new WebViewClient());
+              setContentView(webView);
+              webView.loadUrl("file:///android_asset/www/index.html");
+            }
+          }
+          EOF
+
+      - name: Assemble Debug APK
+        working-directory: android-wrapper
+        run: |
+          gradle assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: john-1-demake-debug-apk
+          path: android-wrapper/app/build/outputs/apk/debug/*.apk
