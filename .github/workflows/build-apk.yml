@@ -64,6 +64,12 @@ jobs:
           include ':app'
           EOF
 
+          cat <<'EOF' > android-wrapper/gradle.properties
+          android.useAndroidX=true
+          android.enableJetifier=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
           cat <<'EOF' > android-wrapper/build.gradle
           buildscript {
             repositories { google(); mavenCentral() }
