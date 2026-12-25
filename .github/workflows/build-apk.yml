@@ -74,10 +74,12 @@ jobs:
               shutil.copyfile(out_file, os.path.join(out_dir, "ic_launcher_round.png"))
           PY
 
-      - name: Ensure placeholder google-services.json for debug
+      - name: Sync google-services.json package name for debug
         run: |
-          if [ ! -f app/google-services.json ]; then
-            cat <<'EOF' > app/google-services.json
+          PKG=$(grep -oE 'applicationId\s*=?\s*"[^"]+"' app/build.gradle.kts app/build.gradle 2>/dev/null | grep -oE '"[^"]+"' | tr -d '"' | head -n 1)
+          PKG="${PKG:-com.aistudio.johnwickdemake}"
+          echo "Using package_name: $PKG"
+          cat <<EOF > app/google-services.json
           {
             "project_info": {
               "project_number": "000000000000",
@@ -88,7 +90,7 @@ jobs:
                 "client_info": {
                   "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
                   "android_client_info": {
-                    "package_name": "com.johnwick.demake"
+                    "package_name": "$PKG"
                   }
                 },
                 "api_key": [
@@ -101,7 +103,6 @@ jobs:
             "configuration_version": "1"
           }
           EOF
-          fi
 
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
