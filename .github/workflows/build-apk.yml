@@ -35,7 +35,6 @@ jobs:
             mkdir -p app/src/main/assets/www
             cp -r public/assets/aistudio/* app/src/main/assets/www/
           fi
-          ls -la app/src/main/assets/www 2>/dev/null || true
 
       - name: Ensure launcher icons exist
         run: |
