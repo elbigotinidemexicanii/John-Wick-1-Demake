@@ -19,13 +19,9 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Preparar proyecto Android
+      - name: Keystore debug
         run: |
-          APP_DIR="app"
-          mkdir -p "$APP_DIR"
-
-          # Keystore debug temporal en raíz y en app/
-          for KS in "debug.keystore" "$APP_DIR/debug.keystore"; do
+          for KS in "debug.keystore" "app/debug.keystore"; do
             if [ ! -f "$KS" ]; then
               keytool -genkeypair -v -keystore "$KS" \
                 -storepass android -alias androiddebugkey -keypass android \
@@ -34,36 +30,18 @@ jobs:
             fi
           done
 
-          # Desactivar Google Services por completo si no hay google-services.json
-          if [ ! -f "$APP_DIR/google-services.json" ] && [ ! -f "$APP_DIR/src/debug/google-services.json" ]; then
-            python3 - <<'PY'
-          import pathlib, re
-
-          for p in pathlib.Path(".").rglob("build.gradle*"):
-              if any(part in p.parts for part in (".git", ".gradle", "build")):
-                  continue
-              text = p.read_text(encoding="utf-8", errors="ignore")
-              text = re.sub(r'^\s*import\s+.*GoogleServices.*$\n?', '', text, flags=re.M)
-              text = re.sub(r'^\s*(//\s*)?.*google[.-]services.*$\n?', '', text, flags=re.M)
-              text = re.sub(r'^\s*googleServices\s*\{[\s\S]*?\n\s*\}\s*\n?', '', text, flags=re.M)
-              p.write_text(text, encoding="utf-8")
-
-          for p in pathlib.Path(".").rglob("libs.versions.toml"):
-              if any(part in p.parts for part in (".git", ".gradle", "build")):
-                  continue
-              text = p.read_text(encoding="utf-8", errors="ignore")
-              text = re.sub(r'^\s*.*google[-.]services.*$\n?', '', text, flags=re.M | re.I)
-              p.write_text(text, encoding="utf-8")
-          PY
+      - name: Quitar solo plugin google-services si falta json
+        run: |
+          if [ ! -f "app/google-services.json" ] && [ ! -f "app/src/debug/google-services.json" ]; then
+            sed -i '/google-services/d; /google\.services/d' build.gradle.kts app/build.gradle.kts 2>/dev/null || true
           fi
 
-      - name: Dar permisos a Gradle
-        run: chmod +x gradlew
-
       - name: Compilar APK
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
 
-      - name: Subir APK compilada
+      - name: Subir APK
         uses: actions/upload-artifact@v4
         with:
           name: john-wick-1-demake-apk
