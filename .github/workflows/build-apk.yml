@@ -19,24 +19,26 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Preparar proyecto Android
+            - name: Preparar proyecto Android
         run: |
           APP_DIR="app"
           mkdir -p "$APP_DIR"
 
-          # Keystore debug temporal si no existe
-          if [ ! -f "$APP_DIR/debug.keystore" ]; then
-            keytool -genkeypair -v -keystore "$APP_DIR/debug.keystore" \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          # Keystore debug temporal en raíz y en app/
+          for KS in "debug.keystore" "$APP_DIR/debug.keystore"; do
+            if [ ! -f "$KS" ]; then
+              keytool -genkeypair -v -keystore "$KS" \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          done
 
           # Quitar plugin de Google Services si no hay google-services.json
           if [ ! -f "$APP_DIR/google-services.json" ] && [ ! -f "$APP_DIR/src/debug/google-services.json" ]; then
-            find . -maxdepth 3 -name "build.gradle*" -exec sed -i '/com\.google\.gms\.google-services/d' {} +
-            find . -maxdepth 3 -name "build.gradle*" -exec sed -i '/google-services/d' {} +
+            find . -maxdepth 4 \( -name "build.gradle*" -o -name "settings.gradle*" -o -name "libs.versions.toml" \) -exec sed -i '/google-services/d;/google\.gms/d' {} +
           fi
+
 
       - name: Dar permisos a Gradle
         run: chmod +x gradlew
