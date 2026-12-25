@@ -1,0 +1,6 @@
+{
+  "name": "Baba Yaga",
+  "description": "Demake 2D retro estilo pixel art de John Wick 1 con combate Gun-Fu horizontal a 60 Hz, 7 niveles de la película, diálogos con retratos pixel art, El Continental y audio procedural.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
