@@ -26,6 +26,15 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '11.0'
+          accept-android-sdk-licenses: true
+
+      - name: Pre-accept SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_DIR/licenses"
+          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
 
       - name: Build web app (if package.json exists)
         run: |
@@ -42,7 +51,12 @@ jobs:
           elif [ -d build ]; then
             cp -r build/* android-wrapper/app/src/main/assets/www/
           else
-            find . -maxdepth 2 -not -path './.git*' -not -path './android-wrapper*' -exec cp -r {} android-wrapper/app/src/main/assets/www/ \; 2>/dev/null || true
+            find . -maxdepth 2 \
+              -not -path './.git*' \
+              -not -path './.github*' \
+              -not -path './android-wrapper*' \
+              -not -path './node_modules*' \
+              -exec cp -r {} android-wrapper/app/src/main/assets/www/ \; 2>/dev/null || true
           fi
 
       - name: Create minimal Android WebView wrapper
@@ -140,7 +154,7 @@ jobs:
       - name: Assemble Debug APK
         working-directory: android-wrapper
         run: |
-          gradle assembleDebug --no-daemon
+          gradle assembleDebug --no-daemon -Pandroid.injected.testOnly=false
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
