@@ -17,11 +17,6 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
       - name: Setup Java 17 (Temurin)
         uses: actions/setup-java@v4
         with:
@@ -34,195 +29,60 @@ jobs:
           yes | sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null 2>&1 || true
           sdkmanager --sdk_root="$ANDROID_SDK_ROOT" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
 
-      - name: Build web app (if package.json exists)
+      - name: Sync assets from public/assets/aistudio
         run: |
-          if [ -f package.json ]; then
-            npm ci || npm install
-            npm run build || true
+          if [ -d public/assets/aistudio ]; then
+            mkdir -p app/src/main/assets/www
+            cp -r public/assets/aistudio/* app/src/main/assets/www/
+          fi
+          ls -la app/src/main/assets/www 2>/dev/null || true
+
+      - name: Ensure launcher icons exist
+        run: |
+          if [ ! -f app/src/main/res/mipmap-mdpi/ic_launcher.png ]; then
+            SRC_ICON=$(find app/src/main/res public -type f \( -iname "*icon*.png" -o -iname "*logo*.png" -o -iname "*.png" \) 2>/dev/null | head -n 1 || true)
+            python3 - <<'PY'
+            import os, struct, zlib, shutil
+            src = os.environ.get("SRC_ICON", "")
+            sizes = {
+                "mipmap-mdpi": 48,
+                "mipmap-hdpi": 72,
+                "mipmap-xhdpi": 96,
+                "mipmap-xxhdpi": 144,
+                "mipmap-xxxhdpi": 192,
+            }
+            def write_png(path, size, rgba):
+                def chunk(tag, data):
+                    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+                raw = bytearray()
+                row = bytes(rgba) * size
+                for _ in range(size):
+                    raw.append(0)
+                    raw.extend(row)
+                ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+                png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
+                with open(path, "wb") as f:
+                    f.write(png)
+            for folder, px in sizes.items():
+                out_dir = os.path.join("app/src/main/res", folder)
+                os.makedirs(out_dir, exist_ok=True)
+                out_file = os.path.join(out_dir, "ic_launcher.png")
+                if src and os.path.isfile(src) and shutil.which("convert"):
+                    os.system(f'convert "{src}" -resize {px}x{px}! "{out_file}"')
+                else:
+                    write_png(out_file, px, [28, 28, 34, 255])
+                shutil.copyfile(out_file, os.path.join(out_dir, "ic_launcher_round.png"))
+            PY
           fi
 
-      - name: Prepare web assets folder
-        run: |
-          OUT="android-wrapper/app/src/main/assets/www"
-          mkdir -p "$OUT" android-wrapper/app/src/main/java/com/johnwick/demake
-
-          if [ -f dist/index.html ]; then
-            cp -r dist/* "$OUT/"
-          elif [ -f build/index.html ]; then
-            cp -r build/* "$OUT/"
-          elif [ -f index.html ]; then
-            find . -maxdepth 3 \
-              -not -path './.git*' \
-              -not -path './.github*' \
-              -not -path './android-wrapper*' \
-              -not -path './node_modules*' \
-              -exec cp -r {} "$OUT/" \; 2>/dev/null || true
-          else
-            FOUND_HTML=$(find . -maxdepth 4 \
-              -not -path './.git*' \
-              -not -path './.github*' \
-              -not -path './android-wrapper*' \
-              -not -path './node_modules*' \
-              -iname 'index.html' | head -n 1 || true)
-            if [ -n "$FOUND_HTML" ]; then
-              SRC_DIR=$(dirname "$FOUND_HTML")
-              echo "Usando carpeta web detectada: $SRC_DIR"
-              cp -r "$SRC_DIR"/* "$OUT/"
-            fi
-          fi
-
-          echo "Contenido de assets/www:"
-          ls -la "$OUT"
-          test -f "$OUT/index.html"
-
-      - name: Generate launcher icons (mipmap)
-        run: |
-          SRC_ICON=$(find . -maxdepth 4 -not -path './android-wrapper*' -not -path './.git*' \( -iname "*icon*.png" -o -iname "*logo*.png" -o -iname "*.png" \) | head -n 1 || true)
-          python3 - <<'PY'
-          import os, struct, zlib, shutil
-
-          src = os.environ.get("SRC_ICON", "")
-          sizes = {
-              "mipmap-mdpi": 48,
-              "mipmap-hdpi": 72,
-              "mipmap-xhdpi": 96,
-              "mipmap-xxhdpi": 144,
-              "mipmap-xxxhdpi": 192,
-          }
-
-          def write_png(path, size, rgba):
-              def chunk(tag, data):
-                  return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-              raw = bytearray()
-              row = bytes(rgba) * size
-              for _ in range(size):
-                  raw.append(0)
-                  raw.extend(row)
-              ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
-              png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b"")
-              with open(path, "wb") as f:
-                  f.write(png)
-
-          base = "android-wrapper/app/src/main/res"
-          for folder, px in sizes.items():
-              out_dir = os.path.join(base, folder)
-              os.makedirs(out_dir, exist_ok=True)
-              out_file = os.path.join(out_dir, "ic_launcher.png")
-              if src and os.path.isfile(src) and shutil.which("convert"):
-                  os.system(f'convert "{src}" -resize {px}x{px}! "{out_file}"')
-              else:
-                  write_png(out_file, px, [28, 28, 34, 255])
-              shutil.copyfile(out_file, os.path.join(out_dir, "ic_launcher_round.png"))
-          PY
-
-      - name: Create minimal Android WebView wrapper
-        run: |
-          cat <<'EOF' > android-wrapper/settings.gradle
-          rootProject.name = "John1Demake"
-          include ':app'
-          EOF
-
-          cat <<'EOF' > android-wrapper/gradle.properties
-          android.useAndroidX=true
-          android.enableJetifier=false
-          org.gradle.jvmargs=-Xmx2048m
-          EOF
-
-          cat <<'EOF' > android-wrapper/build.gradle
-          buildscript {
-            repositories { google(); mavenCentral() }
-            dependencies { classpath 'com.android.tools.build:gradle:8.2.2' }
-          }
-          allprojects {
-            repositories { google(); mavenCentral() }
-          }
-          EOF
-
-          cat <<'EOF' > android-wrapper/app/build.gradle
-          plugins { id 'com.android.application' }
-          android {
-            namespace 'com.johnwick.demake'
-            compileSdk 34
-            defaultConfig {
-              applicationId "com.johnwick.demake"
-              minSdk 24
-              targetSdk 34
-              versionCode 1
-              versionName "0.1.0-mvp"
-            }
-            buildTypes {
-              debug { signingConfig signingConfigs.debug }
-            }
-            compileOptions {
-              sourceCompatibility JavaVersion.VERSION_17
-              targetCompatibility JavaVersion.VERSION_17
-            }
-          }
-          EOF
-
-          cat <<'EOF' > android-wrapper/app/src/main/AndroidManifest.xml
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <application
-              android:label="John 1 Demake"
-              android:icon="@mipmap/ic_launcher"
-              android:roundIcon="@mipmap/ic_launcher_round"
-              android:usesCleartextTraffic="true">
-              <activity
-                android:name=".MainActivity"
-                android:exported="true"
-                android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
-                android:screenOrientation="landscape"
-                android:configChanges="orientation|screenSize|keyboardHidden">
-                <intent-filter>
-                  <action android:name="android.intent.action.MAIN"/>
-                  <category android:name="android.intent.category.LAUNCHER"/>
-                </intent-filter>
-              </activity>
-            </application>
-          </manifest>
-          EOF
-
-          cat <<'EOF' > android-wrapper/app/src/main/java/com/johnwick/demake/MainActivity.java
-          package com.johnwick.demake;
-
-          import android.app.Activity;
-          import android.os.Bundle;
-          import android.view.View;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
-
-          public class MainActivity extends Activity {
-            @Override
-            protected void onCreate(Bundle savedInstanceState) {
-              super.onCreate(savedInstanceState);
-              getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_FULLSCREEN |
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-              );
-              WebView webView = new WebView(this);
-              WebSettings s = webView.getSettings();
-              s.setJavaScriptEnabled(true);
-              s.setDomStorageEnabled(true);
-              s.setAllowFileAccessFromFileURLs(true);
-              s.setAllowUniversalAccessFromFileURLs(true);
-              s.setMediaPlaybackRequiresUserGesture(false);
-              webView.setWebViewClient(new WebViewClient());
-              setContentView(webView);
-              webView.loadUrl("file:///android_asset/www/index.html");
-            }
-          }
-          EOF
+      - name: Grant execute permission to gradlew
+        run: chmod +x gradlew
 
       - name: Assemble Debug APK
-        working-directory: android-wrapper
-        run: |
-          gradle assembleDebug --no-daemon --stacktrace
-          ls -lh app/build/outputs/apk/debug/*.apk
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: john-1-demake-debug-apk
-          path: android-wrapper/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
