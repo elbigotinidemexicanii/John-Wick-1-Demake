@@ -9,6 +9,10 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ANDROID_HOME: /usr/local/lib/android/sdk
+
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
@@ -24,14 +28,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Pre-accept SDK licenses
+      - name: Prepare preinstalled Android SDK & licenses
         run: |
-          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          mkdir -p "$SDK_DIR/licenses"
-          yes | sdkmanager --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+          mkdir -p "$ANDROID_SDK_ROOT/licenses"
+          yes | sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          sdkmanager --sdk_root="$ANDROID_SDK_ROOT" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
 
       - name: Build web app (if package.json exists)
         run: |
