@@ -34,11 +34,27 @@ jobs:
             fi
           done
 
-          # Desactivar Google Services si no hay google-services.json
+          # Desactivar Google Services por completo si no hay google-services.json
           if [ ! -f "$APP_DIR/google-services.json" ] && [ ! -f "$APP_DIR/src/debug/google-services.json" ]; then
-            find . -maxdepth 4 -name "build.gradle*" -exec sed -i -E 's/^([[:space:]]*)(.*google[.-]services.*)$/\1\/\/ \2/g' {} +
-            find . -maxdepth 4 -name "build.gradle*" -exec sed -i -E '/alias\(libs\.plugins\.google\.services\)/d' {} +
-            find . -maxdepth 4 -name "libs.versions.toml" -exec sed -i '/google-services/d;/google-gms/d;/google\.services/d' {} +
+            python3 - <<'PY'
+          import pathlib, re
+
+          for p in pathlib.Path(".").rglob("build.gradle*"):
+              if any(part in p.parts for part in (".git", ".gradle", "build")):
+                  continue
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              text = re.sub(r'^\s*import\s+.*GoogleServices.*$\n?', '', text, flags=re.M)
+              text = re.sub(r'^\s*(//\s*)?.*google[.-]services.*$\n?', '', text, flags=re.M)
+              text = re.sub(r'^\s*googleServices\s*\{[\s\S]*?\n\s*\}\s*\n?', '', text, flags=re.M)
+              p.write_text(text, encoding="utf-8")
+
+          for p in pathlib.Path(".").rglob("libs.versions.toml"):
+              if any(part in p.parts for part in (".git", ".gradle", "build")):
+                  continue
+              text = p.read_text(encoding="utf-8", errors="ignore")
+              text = re.sub(r'^\s*.*google[-.]services.*$\n?', '', text, flags=re.M | re.I)
+              p.write_text(text, encoding="utf-8")
+          PY
           fi
 
       - name: Dar permisos a Gradle
